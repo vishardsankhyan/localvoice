@@ -57,6 +57,20 @@ class Order(BaseModel):
     items: list[OrderItem] = Field(min_length=1)
 
 
+class OrderPreviewRequest(BaseModel):
+    """Customer text used to preview a parsed order."""
+
+    text: str
+
+    @field_validator("text")
+    @classmethod
+    def reject_blank_text(cls, value: str) -> str:
+        """Reject blank input without altering the customer's original text."""
+        if not value.strip():
+            raise ValueError("Text must not be empty.")
+        return value
+
+
 def order_from_parse_result(parse_result: OrderResult) -> Order:
     """Convert a complete parser result into an order, applying Pydantic validation."""
     issues = parse_result["issues"]
