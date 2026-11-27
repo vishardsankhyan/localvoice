@@ -1,6 +1,7 @@
 """Pydantic models for validating parsed LocalVoice orders."""
 
-from typing import Any
+from typing import Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -69,6 +70,68 @@ class OrderPreviewRequest(BaseModel):
         if not value.strip():
             raise ValueError("Text must not be empty.")
         return value
+
+
+class CustomerLocation(BaseModel):
+    """Validated customer coordinates used for allocation proximity."""
+
+    latitude: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    longitude: float = Field(ge=-180, le=180, allow_inf_nan=False)
+
+    @field_validator("latitude", "longitude", mode="before")
+    @classmethod
+    def reject_boolean_coordinates(cls, value: Any) -> Any:
+        """Reject bool explicitly because Python treats bool as a number."""
+        if isinstance(value, bool):
+            raise ValueError("Coordinates must be numbers, not Booleans.")
+        return value
+
+
+class OrderLineReference(BaseModel):
+    """An original order item paired with its customer-facing line number."""
+
+    line_number: int = Field(ge=1, strict=True)
+    item: OrderItem
+
+
+class StoreAllocation(BaseModel):
+    """Provisional order lines grouped for one store."""
+
+    store_id: UUID
+    store_name: str
+    assigned_items: list[OrderLineReference] = Field(min_length=1)
+
+    @field_validator("store_name")
+    @classmethod
+    def reject_blank_store_name(cls, value: str) -> str:
+        """Require a meaningful store name."""
+        if not value.strip():
+            raise ValueError("Store name must not be empty.")
+        return value
+
+
+class UnfulfilledItem(BaseModel):
+    """An original order line that could not be assigned to a store."""
+
+    order_line: OrderLineReference
+    reason: str = Field(min_length=1)
+
+    @field_validator("reason")
+    @classmethod
+    def reject_blank_reason(cls, value: str) -> str:
+        """Require a meaningful explanation for an unfulfilled line."""
+        if not value.strip():
+            raise ValueError("Reason must not be empty.")
+        return value
+
+
+class AllocationResult(BaseModel):
+    """A provisional allocation result that does not reserve inventory."""
+
+    store_allocations: list[StoreAllocation] = Field(default_factory=list)
+    unfulfilled_items: list[UnfulfilledItem] = Field(default_factory=list)
+    status: Literal["provisional"] = "provisional"
+    inventory_reserved: Literal[False] = False
 
 
 def order_from_parse_result(parse_result: OrderResult) -> Order:
