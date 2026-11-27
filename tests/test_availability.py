@@ -42,12 +42,57 @@ class FindAvailableStoresTests(unittest.TestCase):
 
     def test_multiple_eligible_stores(self) -> None:
         result = find_available_stores(
-            "milk", 2, "litre", SAMPLE_STORES, SAMPLE_INVENTORY
+            "milk", 6, "litre", SAMPLE_STORES, SAMPLE_INVENTORY
         )
 
         self.assertEqual(
             [store.name for store in result],
             ["Sharma Kirana", "Fresh Mart"],
+        )
+
+    def test_twelve_packets_of_bread_are_available_at_sharma_kirana(self) -> None:
+        result = find_available_stores(
+            "bread", 12, "packet", SAMPLE_STORES, SAMPLE_INVENTORY
+        )
+
+        self.assertEqual([store.name for store in result], ["Sharma Kirana"])
+
+    def test_ten_kg_of_rice_is_available_at_gupta_general_store(self) -> None:
+        result = find_available_stores(
+            "rice", 10, "kg", SAMPLE_STORES, SAMPLE_INVENTORY
+        )
+
+        self.assertEqual([store.name for store in result], ["Gupta General Store"])
+
+    def test_ten_dozen_eggs_are_unavailable(self) -> None:
+        result = find_available_stores(
+            "eggs", 10, "dozen", SAMPLE_STORES, SAMPLE_INVENTORY
+        )
+
+        self.assertEqual(result, [])
+
+    def test_each_multi_product_item_is_checked_independently(self) -> None:
+        milk_stores = find_available_stores(
+            "milk", 2, "litre", SAMPLE_STORES, SAMPLE_INVENTORY
+        )
+        bread_stores = find_available_stores(
+            "bread", 1, "packet", SAMPLE_STORES, SAMPLE_INVENTORY
+        )
+        rice_stores = find_available_stores(
+            "rice", 10, "kg", SAMPLE_STORES, SAMPLE_INVENTORY
+        )
+
+        self.assertEqual(
+            [store.name for store in milk_stores],
+            ["Sharma Kirana", "Fresh Mart"],
+        )
+        self.assertEqual(
+            [store.name for store in bread_stores],
+            ["Sharma Kirana", "Gupta General Store"],
+        )
+        self.assertEqual(
+            [store.name for store in rice_stores],
+            ["Gupta General Store"],
         )
 
     def test_product_alias_is_supported(self) -> None:
@@ -71,11 +116,17 @@ class FindAvailableStoresTests(unittest.TestCase):
         )
 
     def test_insufficient_quantity_returns_no_store(self) -> None:
+        original_quantities = [item.quantity for item in SAMPLE_INVENTORY]
+
         result = find_available_stores(
             "milk", 13, "litre", SAMPLE_STORES, SAMPLE_INVENTORY
         )
 
         self.assertEqual(result, [])
+        self.assertEqual(
+            [item.quantity for item in SAMPLE_INVENTORY],
+            original_quantities,
+        )
 
     def test_unavailable_inventory_is_ignored(self) -> None:
         result = find_available_stores(
