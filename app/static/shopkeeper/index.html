@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f4ef">
+    <title>LocalVoice — Shopkeeper demo</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to store orders</a>
+    <header class="site-header">
+      <a class="brand" href="/customer/" aria-label="LocalVoice customer page">
+        <span class="brand-mark" aria-hidden="true">L</span>
+        <span>LocalVoice</span>
+      </a>
+      <span class="demo-label">Shopkeeper demo</span>
+    </header>
+
+    <main id="main-content" class="page-shell">
+      <section class="intro" aria-labelledby="page-title">
+        <p class="eyebrow">Store operations</p>
+        <h1 id="page-title">Your neighbourhood orders.</h1>
+        <p>
+          Review items assigned to a store and update their preparation status.
+        </p>
+      </section>
+
+      <section class="panel" aria-labelledby="store-heading">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Choose a demo store</p>
+            <h2 id="store-heading">Store orders</h2>
+          </div>
+          <button id="refresh-orders" class="button button-secondary" type="button" disabled>
+            Refresh orders
+          </button>
+        </div>
+        <label for="store-select">Selected store</label>
+        <select id="store-select" name="store-select" disabled>
+          <option value="">Loading stores…</option>
+        </select>
+        <p class="help-text">
+          Store selection is for this demonstration only. It is not authentication
+          or access control.
+        </p>
+        <p id="page-feedback" class="feedback" role="status" aria-live="polite" hidden></p>
+        <div id="store-orders" class="orders-list" aria-live="polite">
+          <div class="empty-state">
+            <p>Choose a store to view its pending and active orders.</p>
+          </div>
+        </div>
+      </section>
+      <p class="page-note">
+        Actions update the demo order status and reservation ledger in memory.
+      </p>
+    </main>
+  </body>
+</html>

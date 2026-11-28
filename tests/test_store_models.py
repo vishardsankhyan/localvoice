@@ -115,6 +115,26 @@ class InventoryModelTests(unittest.TestCase):
         self.assertEqual(inventory.product, "milk")
         self.assertEqual(inventory.quantity, 5)
         self.assertIsInstance(inventory.store_id, UUID)
+        self.assertIsInstance(inventory.inventory_id, UUID)
+
+    def test_separate_inventory_records_receive_different_uuids(self) -> None:
+        store_id = uuid4()
+
+        first_record = self.make_inventory(store_id=store_id)
+        second_record = self.make_inventory(store_id=store_id)
+
+        self.assertNotEqual(first_record.inventory_id, second_record.inventory_id)
+
+    def test_supplied_inventory_uuid_is_preserved(self) -> None:
+        inventory_id = uuid4()
+
+        inventory = self.make_inventory(inventory_id=inventory_id)
+
+        self.assertEqual(inventory.inventory_id, inventory_id)
+
+    def test_invalid_inventory_uuid_is_rejected(self) -> None:
+        with self.assertRaises(ValidationError):
+            self.make_inventory(inventory_id="not-a-uuid")
 
     def test_product_alias_is_canonicalized(self) -> None:
         inventory = self.make_inventory(product="doodh")

@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f4ef">
+    <title>LocalVoice — Neighbourhood shopping</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to order form</a>
+    <header class="site-header">
+      <a class="brand" href="/customer/" aria-label="LocalVoice home">
+        <span class="brand-mark" aria-hidden="true">L</span>
+        <span>LocalVoice</span>
+      </a>
+      <p class="header-note">Thoughtful shopping, close to home</p>
+    </header>
+
+    <main id="main-content" class="page-shell">
+      <section class="intro" aria-labelledby="page-title">
+        <p class="eyebrow">Your neighbourhood, your order</p>
+        <h1 id="page-title">A simpler way to shop local.</h1>
+        <p>
+          Tell us what you need, review your items, and see which nearby stores
+          can help.
+        </p>
+      </section>
+
+      <div class="workflow">
+        <section class="panel" aria-labelledby="describe-heading">
+          <div class="section-heading">
+            <span class="step-number" aria-hidden="true">01</span>
+            <div>
+              <p class="eyebrow">Start here</p>
+              <h2 id="describe-heading">Describe your order</h2>
+            </div>
+          </div>
+          <label for="order-request">What would you like to buy?</label>
+          <textarea
+            id="order-request"
+            name="order-request"
+            rows="4"
+            placeholder="For example: 2 litres of milk and a packet of bread"
+            aria-describedby="request-help"
+          ></textarea>
+          <p id="request-help" class="help-text">
+            Use Wispr Flow to speak your shopping list.
+          </p>
+          <p
+            id="request-feedback"
+            class="feedback"
+            role="status"
+            aria-live="polite"
+            hidden
+          ></p>
+          <button id="preview-order" class="button button-primary" type="button">
+            Preview order
+          </button>
+        </section>
+
+        <section class="panel" aria-labelledby="review-heading">
+          <div class="section-heading">
+            <span class="step-number" aria-hidden="true">02</span>
+            <div>
+              <p class="eyebrow">Check your items</p>
+              <h2 id="review-heading">Review your order</h2>
+            </div>
+          </div>
+          <div id="original-request" class="original-request" hidden>
+            <p class="tracking-label">Original request</p>
+            <p id="original-request-text" class="original-request-text"></p>
+          </div>
+          <div id="review-items" class="review-items" aria-live="polite">
+            <div class="empty-state">
+              <p>Your reviewed products, quantities, and units will appear here.</p>
+            </div>
+          </div>
+          <p id="review-feedback" class="feedback" role="alert" hidden></p>
+          <button id="add-item" class="button button-secondary" type="button" disabled>
+            Add item
+          </button>
+        </section>
+
+        <section class="panel" aria-labelledby="location-heading">
+          <div class="section-heading">
+            <span class="step-number" aria-hidden="true">03</span>
+            <div>
+              <p class="eyebrow">For nearby stores</p>
+              <h2 id="location-heading">Customer location</h2>
+            </div>
+          </div>
+          <p class="section-copy">
+            Enter your coordinates to help find participating neighbourhood
+            stores.
+          </p>
+          <div class="field-grid">
+            <div class="field">
+              <label for="latitude">Latitude</label>
+              <input
+                id="latitude"
+                name="latitude"
+                type="number"
+                inputmode="decimal"
+                placeholder="e.g. 28.6139"
+                min="-90"
+                max="90"
+                step="any"
+                required
+              >
+            </div>
+            <div class="field">
+              <label for="longitude">Longitude</label>
+              <input
+                id="longitude"
+                name="longitude"
+                type="number"
+                inputmode="decimal"
+                placeholder="e.g. 77.2090"
+                min="-180"
+                max="180"
+                step="any"
+                required
+              >
+            </div>
+          </div>
+          <p class="help-text">
+            Enter coordinates manually. LocalVoice does not access your device location.
+          </p>
+          <p
+            id="submission-feedback"
+            class="feedback"
+            role="status"
+            aria-live="polite"
+            hidden
+          ></p>
+          <button
+            id="submit-order"
+            class="button button-primary"
+            type="button"
+            disabled
+          >
+            Submit reviewed order
+          </button>
+        </section>
+
+        <section class="panel panel-wide" aria-labelledby="allocation-heading">
+          <div class="section-heading">
+            <span class="step-number" aria-hidden="true">04</span>
+            <div>
+              <p class="eyebrow">Your order plan</p>
+              <h2 id="allocation-heading">Store allocation results</h2>
+            </div>
+          </div>
+          <div class="results-grid">
+            <div class="result-block">
+              <h3>Stores and assigned items</h3>
+              <div id="store-results" class="results-list" aria-live="polite">
+                <div class="empty-state">
+                  <p>Store assignments will appear here after order submission.</p>
+                </div>
+              </div>
+            </div>
+            <div class="result-block">
+              <h3>Items needing another option</h3>
+              <div id="unfulfilled-results" class="results-list" aria-live="polite">
+                <div class="empty-state">
+                  <p>Any unfulfilled items will be clearly listed here.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel panel-wide" aria-labelledby="tracking-heading">
+          <div class="section-heading">
+            <span class="step-number" aria-hidden="true">05</span>
+            <div>
+              <p class="eyebrow">Stay up to date</p>
+              <h2 id="tracking-heading">Order tracking</h2>
+            </div>
+          </div>
+          <div class="tracking-placeholder">
+            <div>
+              <p class="tracking-label">Customer order ID</p>
+              <code id="tracking-order-id" class="tracking-value">Not created yet</code>
+            </div>
+            <p id="parent-status" class="status-chip">No order submitted yet</p>
+          </div>
+          <p class="help-text">
+            Refresh reads the latest store-by-store progress; it does not change
+            shopkeeper statuses.
+          </p>
+          <p
+            id="tracking-feedback"
+            class="feedback"
+            role="status"
+            aria-live="polite"
+            hidden
+          ></p>
+          <button
+            id="refresh-tracking"
+            class="button button-secondary"
+            type="button"
+            disabled
+          >
+            Refresh order status
+          </button>
+        </section>
+      </div>
+
+      <p class="page-note">
+        LocalVoice connects customers with independent neighbourhood stores.
+      </p>
+    </main>
+  </body>
+</html>

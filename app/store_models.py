@@ -31,6 +31,7 @@ class Store(BaseModel):
 class Inventory(BaseModel):
     """One product's stock record for a particular store."""
 
+    inventory_id: UUID = Field(default_factory=uuid4)
     store_id: UUID
     product: str
     quantity: float = Field(ge=0, allow_inf_nan=False)
