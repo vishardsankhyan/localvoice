@@ -85,6 +85,74 @@ class AllocateOrderTests(unittest.TestCase):
         self.assertEqual(result.status, "provisional")
         self.assertFalse(result.inventory_reserved)
 
+    def test_mixed_sample_order_preserves_every_line_once(self) -> None:
+        order = make_order(
+            make_item("milk", 2, "litre"),
+            make_item("bread", 12, "packet"),
+            make_item("rice", 10, "kg"),
+            make_item("eggs", 10, "dozen"),
+        )
+        original_inventory_quantities = [
+            item.quantity for item in SAMPLE_INVENTORY
+        ]
+
+        result = allocate_order(
+            order, self.customer, SAMPLE_STORES, SAMPLE_INVENTORY
+        )
+
+        fulfilled_lines = [
+            line
+            for allocation in result.store_allocations
+            for line in allocation.assigned_items
+        ]
+        unfulfilled_lines = [
+            item.order_line for item in result.unfulfilled_items
+        ]
+        fulfilled_line_numbers = [line.line_number for line in fulfilled_lines]
+        unfulfilled_line_numbers = [line.line_number for line in unfulfilled_lines]
+        all_line_numbers = fulfilled_line_numbers + unfulfilled_line_numbers
+
+        self.assertCountEqual(all_line_numbers, [1, 2, 3, 4])
+        self.assertEqual(len(all_line_numbers), len(set(all_line_numbers)))
+        self.assertTrue(set(fulfilled_line_numbers).isdisjoint(unfulfilled_line_numbers))
+
+        for line in fulfilled_lines + unfulfilled_lines:
+            self.assertEqual(line.item, order.items[line.line_number - 1])
+
+        stores_by_name = {store.name: store for store in SAMPLE_STORES}
+        self.assertEqual(
+            {
+                allocation.store_id: (
+                    allocation.store_name,
+                    [line.line_number for line in allocation.assigned_items],
+                )
+                for allocation in result.store_allocations
+            },
+            {
+                stores_by_name["Sharma Kirana"].store_id: (
+                    "Sharma Kirana",
+                    [1, 2],
+                ),
+                stores_by_name["Gupta General Store"].store_id: (
+                    "Gupta General Store",
+                    [3],
+                ),
+            },
+        )
+        self.assertEqual(len(result.unfulfilled_items), 1)
+        unfulfilled_item = result.unfulfilled_items[0]
+        self.assertEqual(unfulfilled_item.order_line.line_number, 4)
+        self.assertEqual(unfulfilled_item.order_line.item, order.items[3])
+        self.assertTrue(unfulfilled_item.reason.strip())
+        self.assertIn("No active store", unfulfilled_item.reason)
+        self.assertIn("10 dozen of eggs", unfulfilled_item.reason)
+        self.assertEqual(result.status, "provisional")
+        self.assertFalse(result.inventory_reserved)
+        self.assertEqual(
+            [item.quantity for item in SAMPLE_INVENTORY],
+            original_inventory_quantities,
+        )
+
     def test_maximum_fulfilment_takes_priority_over_proximity(self) -> None:
         customer = CustomerLocation(latitude=0, longitude=0)
         nearby_store = make_store("Near", latitude=0.001)
@@ -267,6 +335,109 @@ class AllocateOrderTests(unittest.TestCase):
 
         self.assertEqual(result.store_allocations, [])
         self.assertIn("No active store", result.unfulfilled_items[0].reason)
+
+    def test_multiple_inventory_records_fulfil_separate_order_lines(self) -> None:
+        store = make_store("Multiple Rows")
+        inventory = [
+            make_inventory(store, quantity=4),
+            make_inventory(store, quantity=3),
+        ]
+        order = make_order(
+            make_item("milk", 2, "litre"),
+            make_item("milk", 2, "litre"),
+            make_item("milk", 3, "litre"),
+        )
+
+        result = allocate_order(order, self.customer, [store], inventory)
+
+        self.assertEqual(len(result.store_allocations), 1)
+        self.assertEqual(
+            [line.line_number for line in result.store_allocations[0].assigned_items],
+            [1, 2, 3],
+        )
+        self.assertEqual(result.unfulfilled_items, [])
+        self.assertEqual(
+            sum(line.item.quantity for line in result.store_allocations[0].assigned_items),
+            sum(item.quantity for item in inventory),
+        )
+
+    def test_record_selection_preserves_stock_for_later_order_line(self) -> None:
+        store = make_store("Preserved Stock")
+        inventory = [
+            make_inventory(store, quantity=3),
+            make_inventory(store, quantity=4),
+        ]
+        order = make_order(
+            make_item("milk", 2, "litre"),
+            make_item("milk", 3, "litre"),
+        )
+
+        result = allocate_order(order, self.customer, [store], inventory)
+
+        self.assertEqual(len(result.store_allocations), 1)
+        self.assertEqual(
+            [line.line_number for line in result.store_allocations[0].assigned_items],
+            [1, 2],
+        )
+        self.assertEqual(result.unfulfilled_items, [])
+
+    def test_reversing_inventory_order_preserves_external_allocation(self) -> None:
+        store = make_store("Order Independent")
+        inventory = [
+            make_inventory(store, quantity=3),
+            make_inventory(store, quantity=4),
+        ]
+        order = make_order(
+            make_item("milk", 2, "litre"),
+            make_item("milk", 3, "litre"),
+        )
+
+        result = allocate_order(order, self.customer, [store], inventory)
+        reversed_result = allocate_order(
+            order, self.customer, [store], list(reversed(inventory))
+        )
+
+        self.assertEqual(result.model_dump(), reversed_result.model_dump())
+
+    def test_repeated_calls_produce_identical_results(self) -> None:
+        store = make_store("Repeatable")
+        inventory = [
+            make_inventory(store, quantity=3),
+            make_inventory(store, quantity=4),
+        ]
+        order = make_order(
+            make_item("milk", 2, "litre"),
+            make_item("milk", 3, "litre"),
+        )
+
+        results = [
+            allocate_order(order, self.customer, [store], inventory).model_dump()
+            for _ in range(3)
+        ]
+
+        self.assertEqual(results[1:], [results[0], results[0]])
+
+    def test_store_and_inventory_models_are_unchanged(self) -> None:
+        store = make_store("Immutable Inputs")
+        stores = [store]
+        inventory = [
+            make_inventory(store, quantity=3),
+            make_inventory(store, quantity=4),
+        ]
+        original_stores = [item.model_dump() for item in stores]
+        original_inventory = [item.model_dump() for item in inventory]
+        order = make_order(
+            make_item("milk", 2, "litre"),
+            make_item("milk", 3, "litre"),
+        )
+
+        allocate_order(order, self.customer, stores, inventory)
+
+        self.assertEqual([item.model_dump() for item in stores], original_stores)
+        self.assertEqual(
+            [item.model_dump() for item in inventory],
+            original_inventory,
+        )
 
     def test_inventory_quantities_are_unchanged(self) -> None:
         original_quantities = [item.quantity for item in SAMPLE_INVENTORY]
