@@ -20,10 +20,13 @@ class OrderResult(TypedDict):
 
 
 TOKEN_PATTERN = re.compile(
-    r"\d+(?:\.\d+)?(?:/\d+(?:\.\d+)?)?|[a-z]+", re.IGNORECASE
+    r"\d+(?:\.\d+)?(?:/\d+(?:\.\d+)?)?|[a-z]+|[\u0900-\u097f]+",
+    re.IGNORECASE,
 )
 CLAUSE_PATTERN = re.compile(
-    r"[,;!?]+|\b(?:and|aur)\b|(?<=[a-z])\.(?=\s|$)", re.IGNORECASE
+    r"[,;!?।॥]+|\b(?:and|aur)\b|(?<!\w)और(?!\w)|"
+    r"(?<=[a-z\u0900-\u097f])\.(?=\s|$)",
+    re.IGNORECASE,
 )
 
 NUMBER_WORDS: dict[str, int | float] = {
@@ -44,6 +47,8 @@ UNIT_NORMALIZATION: dict[str, str] = {
     "litre": "litre",
     "liter": "litre",
     "litres": "litre",
+    "liters": "litre",
+    "l": "litre",
     "ml": "ml",
     "millilitre": "ml",
     "kilo": "kg",
@@ -54,6 +59,23 @@ UNIT_NORMALIZATION: dict[str, str] = {
     "piece": "piece",
     "pieces": "piece",
     "dozen": "dozen",
+}
+
+DEVANAGARI_NORMALIZATION: dict[str, str] = {
+    "दूध": "milk",
+    "ब्रेड": "bread",
+    "सेब": "apple",
+    "चावल": "rice",
+    "अंडा": "eggs",
+    "अंडे": "eggs",
+    "एक": "ek",
+    "दो": "do",
+    "तीन": "teen",
+    "चार": "chaar",
+    "लीटर": "litre",
+    "किलो": "kg",
+    "पैकेट": "packet",
+    "और": "and",
 }
 
 FILLER_WORDS = {
@@ -73,10 +95,18 @@ FILLER_WORDS = {
     "want",
 }
 
+QUANTITY_ARTICLES = {"a", "an"}
+
 
 def _tokenize(text: str) -> list[str]:
     """Return lowercase words and numeric expressions, dropping punctuation."""
-    return TOKEN_PATTERN.findall(text.lower())
+    return [_normalize_token(token) for token in TOKEN_PATTERN.findall(text.lower())]
+
+
+def _normalize_token(token: str) -> str:
+    """Map only explicitly supported Devanagari tokens to parser vocabulary."""
+    lowered = token.lower()
+    return DEVANAGARI_NORMALIZATION.get(lowered, lowered)
 
 
 def _number_value(token: str) -> int | float | None:
@@ -234,7 +264,7 @@ def parse_order(text: str) -> OrderResult:
 
     for clause in clauses:
         original_tokens = TOKEN_PATTERN.findall(clause)
-        tokens = [token.lower() for token in original_tokens]
+        tokens = [_normalize_token(token) for token in original_tokens]
         matches = _find_product_matches(tokens, patterns)
 
         if not matches:
@@ -247,6 +277,8 @@ def parse_order(text: str) -> OrderResult:
 
         quantities: list[list[int | float]] = [[] for _ in matches]
         units: list[list[tuple[str, str]]] = [[] for _ in matches]
+        article_quantities = [False for _ in matches]
+        ambiguous_units: set[int] = set()
         assigned_token_indices: set[int] = set()
 
         # A quantity followed by a unit immediately before a product belongs to it.
@@ -293,6 +325,7 @@ def parse_order(text: str) -> OrderResult:
                         f"{nearby_products}."
                     )
                     for match_index in nearest_matches:
+                        ambiguous_units.add(match_index)
                         _validate_requested_unit(
                             matches[match_index][2],
                             normalized_unit,
@@ -306,6 +339,46 @@ def parse_order(text: str) -> OrderResult:
                 quantities[owner].append(quantity)
             if normalized_unit is not None:
                 units[owner].append((normalized_unit, original_tokens[token_index]))
+
+        for article_index in range(len(tokens) - 1):
+            if tokens[article_index] not in QUANTITY_ARTICLES:
+                continue
+
+            expression_index = article_index + 1
+            following_token = tokens[expression_index]
+            if following_token in UNIT_NORMALIZATION:
+                nearest_matches = _nearest_product_matches(
+                    expression_index,
+                    matches,
+                )
+                if len(nearest_matches) != 1:
+                    continue
+
+                owner = nearest_matches[0]
+                canonical_name = matches[owner][2]
+                normalized_unit = UNIT_NORMALIZATION[following_token]
+                is_valid_unit, _ = validate_unit(
+                    canonical_name,
+                    normalized_unit,
+                )
+                if is_valid_unit and owner not in ambiguous_units:
+                    quantities[owner].append(1)
+                    article_quantities[owner] = True
+                continue
+
+            following_products = [
+                match_index
+                for match_index, (start_index, _, _) in enumerate(matches)
+                if start_index == expression_index
+            ]
+            if len(following_products) != 1:
+                continue
+
+            owner = following_products[0]
+            is_valid_piece, _ = validate_unit(matches[owner][2], "piece")
+            if is_valid_piece:
+                quantities[owner].append(1)
+                article_quantities[owner] = True
 
         for match_index, (_, _, canonical_name) in enumerate(matches):
             item: OrderItem = {
@@ -328,6 +401,15 @@ def parse_order(text: str) -> OrderResult:
             for requested_unit in units[match_index]:
                 if requested_unit[0] not in [unit[0] for unit in distinct_units]:
                     distinct_units.append(requested_unit)
+
+            if (
+                not distinct_units
+                and article_quantities[match_index]
+                and match_index not in ambiguous_units
+            ):
+                is_valid_piece, _ = validate_unit(canonical_name, "piece")
+                if is_valid_piece:
+                    distinct_units.append(("piece", "piece"))
 
             for normalized_unit, original_unit in distinct_units:
                 _validate_requested_unit(

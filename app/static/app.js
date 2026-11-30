@@ -8,6 +8,8 @@ const elements = {
   originalRequestText: document.getElementById("original-request-text"),
   reviewItems: document.getElementById("review-items"),
   reviewFeedback: document.getElementById("review-feedback"),
+  confirmationPrompt: document.getElementById("confirmation-prompt"),
+  confirmationInput: document.getElementById("confirmation-input"),
   addItemButton: document.getElementById("add-item"),
   latitude: document.getElementById("latitude"),
   longitude: document.getElementById("longitude"),
@@ -19,6 +21,7 @@ const elements = {
   parentStatus: document.getElementById("parent-status"),
   trackingFeedback: document.getElementById("tracking-feedback"),
   refreshTrackingButton: document.getElementById("refresh-tracking"),
+  audioButton: document.getElementById("enable-audio-announcements"),
 };
 
 const state = {
@@ -29,12 +32,341 @@ const state = {
   unfulfilledItems: [],
   submittedForCurrentDraft: false,
   isBusy: false,
+  audioEnabled: false,
+  trackingSnapshotSeeded: false,
+  trackedStoreStatuses: new Map(),
+  confirmationPending: false,
+  confirmationProcessing: false,
+  confirmationSnapshot: null,
 };
+
+const confirmationCommands = new Map([
+  ["confirm", "confirm"],
+  ["confirm order", "confirm"],
+  ["yes", "confirm"],
+  ["yes confirm", "confirm"],
+  ["haan", "confirm"],
+  ["haan confirm karo", "confirm"],
+  ["cancel", "cancel"],
+  ["cancel order", "cancel"],
+  ["no", "cancel"],
+  ["nahi", "cancel"],
+  ["nahi cancel karo", "cancel"],
+  ["change", "change"],
+  ["change order", "change"],
+  ["edit", "change"],
+  ["edit order", "change"],
+]);
+
+function normalizeConfirmationText(text) {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/,/g, " ")
+    .replace(/[.!?]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function speechSynthesisAvailable() {
+  try {
+    return (
+      typeof window.speechSynthesis !== "undefined" &&
+      typeof window.SpeechSynthesisUtterance === "function"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function announce(text) {
+  if (!state.audioEnabled) {
+    return;
+  }
+
+  try {
+    if (!speechSynthesisAvailable()) {
+      return;
+    }
+    window.speechSynthesis.speak(new window.SpeechSynthesisUtterance(text));
+  } catch {
+    // Audio is optional and must not interrupt order operations.
+  }
+}
+
+function integerToWords(value) {
+  const smallNumbers = [
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+  ];
+  const tens = [
+    "",
+    "",
+    "twenty",
+    "thirty",
+    "forty",
+    "fifty",
+    "sixty",
+    "seventy",
+    "eighty",
+    "ninety",
+  ];
+
+  if (value < smallNumbers.length) {
+    return smallNumbers[value];
+  }
+  if (value < 100) {
+    const remainder = value % 10;
+    return `${tens[Math.floor(value / 10)]}${
+      remainder === 0 ? "" : ` ${smallNumbers[remainder]}`
+    }`;
+  }
+  if (value < 1_000) {
+    const remainder = value % 100;
+    return `${smallNumbers[Math.floor(value / 100)]} hundred${
+      remainder === 0 ? "" : ` ${integerToWords(remainder)}`
+    }`;
+  }
+  if (value < 1_000_000) {
+    const remainder = value % 1_000;
+    return `${integerToWords(Math.floor(value / 1_000))} thousand${
+      remainder === 0 ? "" : ` ${integerToWords(remainder)}`
+    }`;
+  }
+  if (value < 1_000_000_000) {
+    const remainder = value % 1_000_000;
+    return `${integerToWords(Math.floor(value / 1_000_000))} million${
+      remainder === 0 ? "" : ` ${integerToWords(remainder)}`
+    }`;
+  }
+  return String(value);
+}
+
+function quantityToWords(quantity) {
+  if (Number.isInteger(quantity)) {
+    return integerToWords(quantity);
+  }
+
+  const quantityText = String(quantity);
+  const [whole, fraction] = quantityText.split(".");
+  if (!fraction) {
+    return quantityText;
+  }
+  const fractionalWords = [...fraction]
+    .map((digit) => integerToWords(Number(digit)))
+    .join(" ");
+  return `${integerToWords(Number(whole))} point ${fractionalWords}`;
+}
+
+function spokenOrderItem(item) {
+  if (
+    !item ||
+    typeof item !== "object" ||
+    typeof item.product !== "string" ||
+    !item.product.trim() ||
+    typeof item.unit !== "string" ||
+    !item.unit.trim() ||
+    typeof item.quantity !== "number" ||
+    !Number.isFinite(item.quantity) ||
+    item.quantity <= 0
+  ) {
+    return null;
+  }
+
+  const singular = item.quantity === 1;
+  const unitNames = {
+    litre: singular ? "litre" : "litres",
+    ml: singular ? "millilitre" : "millilitres",
+    kg: singular ? "kilogram" : "kilograms",
+    packet: singular ? "packet" : "packets",
+    piece: singular ? "piece" : "pieces",
+    dozen: "dozen",
+  };
+  const unitName = unitNames[item.unit];
+  if (!unitName) {
+    return null;
+  }
+
+  const unitPhrase =
+    item.unit === "dozen"
+      ? `${unitName} ${item.product}`
+      : `${unitName} of ${item.product}`;
+  return `${quantityToWords(item.quantity)} ${unitPhrase}`;
+}
+
+function joinSpokenItems(items) {
+  if (items.length < 2) {
+    return items[0] || "";
+  }
+  if (items.length === 2) {
+    return `${items[0]} and ${items[1]}`;
+  }
+  return `${items.slice(0, -1).join(", ")}, and ${items.at(-1)}`;
+}
+
+function enableAudioAnnouncements() {
+  if (!speechSynthesisAvailable()) {
+    setFeedback(
+      elements.trackingFeedback,
+      "Audio announcements are not supported in this browser.",
+      "error",
+    );
+    return;
+  }
+
+  state.audioEnabled = true;
+  setFeedback(
+    elements.trackingFeedback,
+    "Audio announcements enabled.",
+    "success",
+  );
+  announce("Audio announcements enabled.");
+}
 
 function setFeedback(element, message, kind = "info") {
   element.textContent = message;
   element.dataset.kind = kind;
   element.hidden = message.length === 0;
+}
+
+function clearPendingConfirmation() {
+  state.confirmationPending = false;
+  state.confirmationProcessing = false;
+  state.confirmationSnapshot = null;
+  elements.confirmationInput.value = "";
+  elements.confirmationPrompt.hidden = true;
+}
+
+function currentConfirmationSnapshot() {
+  return JSON.stringify({
+    request: state.previewedRequest,
+    items: state.items,
+  });
+}
+
+function reviewedItemsAnnouncement() {
+  const spokenItems = state.items.map((item) =>
+    spokenOrderItem({
+      product: item.product.trim(),
+      quantity: Number(item.quantity),
+      unit: item.unit.trim(),
+    }),
+  );
+  if (spokenItems.length === 0 || spokenItems.some((item) => !item)) {
+    return null;
+  }
+
+  return `I understood your order as ${joinSpokenItems(
+    spokenItems,
+  )}. Say confirm order, cancel order, or change order.`;
+}
+
+function beginPendingConfirmation() {
+  state.confirmationPending = true;
+  state.confirmationSnapshot = currentConfirmationSnapshot();
+  elements.confirmationInput.value = "";
+  elements.confirmationPrompt.hidden = false;
+  setFeedback(
+    elements.reviewFeedback,
+    "Say or type confirm order, cancel order, or change order.",
+    "info",
+  );
+
+  const announcement = reviewedItemsAnnouncement();
+  if (announcement) {
+    announce(announcement);
+  }
+}
+
+async function processConfirmation() {
+  if (
+    !state.confirmationPending ||
+    state.confirmationProcessing ||
+    state.isBusy
+  ) {
+    return;
+  }
+
+  const commandText = normalizeConfirmationText(
+    elements.confirmationInput.value,
+  );
+  const command = confirmationCommands.get(commandText);
+  if (!command) {
+    const prompt = "Please repeat: confirm order, cancel order, or change order.";
+    setFeedback(elements.reviewFeedback, prompt, "error");
+    announce(prompt);
+    return;
+  }
+
+  if (command === "confirm") {
+    if (
+      state.submittedForCurrentDraft ||
+      state.previewedRequest !== elements.orderRequest.value.trim() ||
+      state.confirmationSnapshot !== currentConfirmationSnapshot()
+    ) {
+      clearPendingConfirmation();
+      setFeedback(
+        elements.reviewFeedback,
+        "This preview is no longer current. Preview your order again.",
+        "error",
+      );
+      return;
+    }
+
+    state.confirmationProcessing = true;
+    elements.confirmationInput.value = "";
+    updateButtons();
+    try {
+      await submitOrder();
+    } finally {
+      state.confirmationProcessing = false;
+      if (state.submittedForCurrentDraft) {
+        clearPendingConfirmation();
+      }
+      updateButtons();
+    }
+    return;
+  }
+
+  clearPendingConfirmation();
+  if (command === "cancel") {
+    setFeedback(
+      elements.submissionFeedback,
+      "Order was not submitted. Your reviewed items are still available.",
+      "info",
+    );
+    return;
+  }
+
+  setFeedback(
+    elements.reviewFeedback,
+    "Edit your reviewed items or request, then preview again.",
+    "info",
+  );
+  const firstReviewInput = elements.reviewItems.querySelector("input");
+  if (firstReviewInput) {
+    firstReviewInput.focus();
+  } else {
+    elements.orderRequest.focus();
+  }
 }
 
 function makeElement(tagName, className, text) {
@@ -132,9 +464,12 @@ function formatOrderItem(item) {
 }
 
 function clearOrderDisplay() {
+  clearPendingConfirmation();
   state.orderId = null;
   state.unfulfilledItems = [];
   state.submittedForCurrentDraft = false;
+  state.trackingSnapshotSeeded = false;
+  state.trackedStoreStatuses.clear();
   elements.trackingOrderId.textContent = "Not created yet";
   elements.parentStatus.textContent = "No order submitted yet";
   renderStoreOrders([]);
@@ -161,6 +496,8 @@ function updateButtons() {
     !requestMatchesPreview ||
     state.items.length === 0 ||
     state.submittedForCurrentDraft;
+  elements.confirmationInput.disabled =
+    state.isBusy || state.confirmationProcessing;
   elements.refreshTrackingButton.disabled =
     state.isBusy || !state.orderId;
 
@@ -240,6 +577,7 @@ function renderReviewItems() {
 }
 
 function resetForPreview() {
+  clearPendingConfirmation();
   state.items = [];
   state.previewedRequest = "";
   state.originalRequest = "";
@@ -441,6 +779,7 @@ async function previewOrder() {
       "Review the interpreted items and make any corrections before submitting.",
       "success",
     );
+    beginPendingConfirmation();
   } catch (error) {
     setFeedback(
       elements.requestFeedback,
@@ -450,6 +789,9 @@ async function previewOrder() {
   } finally {
     state.isBusy = false;
     updateButtons();
+    if (state.confirmationPending) {
+      elements.confirmationInput.focus();
+    }
   }
 }
 
@@ -458,10 +800,50 @@ function renderSubmission(payload) {
   state.unfulfilledItems = Array.isArray(payload.unfulfilled_items)
     ? payload.unfulfilled_items
     : [];
+  state.trackingSnapshotSeeded = false;
+  state.trackedStoreStatuses.clear();
   elements.trackingOrderId.textContent = state.orderId;
   elements.parentStatus.textContent = payload.customer_order_status;
   renderStoreOrders(payload.store_orders);
   renderUnfulfilledItems(state.unfulfilledItems);
+}
+
+function updateTrackingSnapshot(storeOrders) {
+  const currentOrders = new Map();
+  for (const storeOrder of storeOrders) {
+    if (
+      storeOrder &&
+      typeof storeOrder.store_order_id === "string" &&
+      typeof storeOrder.status === "string"
+    ) {
+      currentOrders.set(storeOrder.store_order_id, storeOrder);
+    }
+  }
+
+  if (!state.trackingSnapshotSeeded) {
+    state.trackingSnapshotSeeded = true;
+    for (const [storeOrderId, storeOrder] of currentOrders) {
+      state.trackedStoreStatuses.set(storeOrderId, storeOrder.status);
+    }
+    return;
+  }
+
+  for (const [storeOrderId, storeOrder] of currentOrders) {
+    const previousStatus = state.trackedStoreStatuses.get(storeOrderId);
+    if (
+      previousStatus !== undefined &&
+      previousStatus !== "ready_for_pickup" &&
+      storeOrder.status === "ready_for_pickup"
+    ) {
+      const storeName =
+        typeof storeOrder.store_name === "string" &&
+        storeOrder.store_name.length > 0
+          ? storeOrder.store_name
+          : "A store";
+      announce(`${storeName} is ready for pickup.`);
+    }
+    state.trackedStoreStatuses.set(storeOrderId, storeOrder.status);
+  }
 }
 
 function renderConflict(payload) {
@@ -550,6 +932,7 @@ async function submitOrder() {
     }
 
     state.submittedForCurrentDraft = true;
+    clearPendingConfirmation();
     if (
       response.status !== 201 ||
       !payload ||
@@ -570,6 +953,7 @@ async function submitOrder() {
       "Your order was created successfully.",
       "success",
     );
+    announce("Your order was placed successfully.");
   } catch (error) {
     setFeedback(
       elements.submissionFeedback,
@@ -619,6 +1003,7 @@ async function refreshTracking() {
       return;
     }
 
+    updateTrackingSnapshot(payload.store_orders);
     elements.parentStatus.textContent = payload.customer_order_status;
     renderStoreOrders(payload.store_orders);
     renderUnfulfilledItems(state.unfulfilledItems);
@@ -695,6 +1080,13 @@ async function confirmCollection(storeOrderId) {
 
 elements.orderRequest.addEventListener("input", invalidatePreview);
 elements.previewButton.addEventListener("click", previewOrder);
+elements.confirmationInput.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") {
+    return;
+  }
+  event.preventDefault();
+  void processConfirmation();
+});
 for (const locationInput of [elements.latitude, elements.longitude]) {
   locationInput.addEventListener("input", () => {
     setFeedback(elements.submissionFeedback, "");
@@ -711,6 +1103,7 @@ elements.addItemButton.addEventListener("click", () => {
 });
 elements.submitButton.addEventListener("click", submitOrder);
 elements.refreshTrackingButton.addEventListener("click", refreshTracking);
+elements.audioButton.addEventListener("click", enableAudioAnnouncements);
 
 renderReviewItems();
 renderStoreOrders([]);

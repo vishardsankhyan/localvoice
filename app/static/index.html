@@ -78,6 +78,20 @@
             </div>
           </div>
           <p id="review-feedback" class="feedback" role="alert" hidden></p>
+          <div id="confirmation-prompt" class="field" hidden>
+            <label for="confirmation-input">Confirm your order</label>
+            <input
+              id="confirmation-input"
+              name="confirmation-input"
+              type="text"
+              autocomplete="off"
+              placeholder="Say or type: confirm order, cancel order, or change order"
+              aria-describedby="confirmation-help"
+            >
+            <p id="confirmation-help" class="help-text">
+              Press Enter to confirm, cancel, or change your order.
+            </p>
+          </div>
           <button id="add-item" class="button button-secondary" type="button" disabled>
             Add item
           </button>
@@ -92,8 +106,8 @@
             </div>
           </div>
           <p class="section-copy">
-            Enter your coordinates to help find participating neighbourhood
-            stores.
+            Demo location — Hamirpur, Himachal Pradesh. This is a fixed demo
+            location in India, not live GPS detection.
           </p>
           <div class="field-grid">
             <div class="field">
@@ -104,6 +118,7 @@
                 type="number"
                 inputmode="decimal"
                 placeholder="e.g. 28.6139"
+                value="31.6862"
                 min="-90"
                 max="90"
                 step="any"
@@ -118,6 +133,7 @@
                 type="number"
                 inputmode="decimal"
                 placeholder="e.g. 77.2090"
+                value="76.5213"
                 min="-180"
                 max="180"
                 step="any"
@@ -206,6 +222,13 @@
             disabled
           >
             Refresh order status
+          </button>
+          <button
+            id="enable-audio-announcements"
+            class="button button-secondary"
+            type="button"
+          >
+            Enable audio announcements
           </button>
         </section>
       </div>

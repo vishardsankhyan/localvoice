@@ -78,6 +78,176 @@ class ParseOrderTests(unittest.TestCase):
                 self.assertEqual(result["items"][0]["unit"], unit)
                 self.assertTrue(result["is_complete"])
 
+    def test_wispr_flow_litre_spellings_and_quantity_articles(self) -> None:
+        cases = [
+            ("2 L milk", 2, "litre", "milk"),
+            ("2 l milk", 2, "litre", "milk"),
+            ("2 L doodh", 2, "litre", "milk"),
+            ("a packet of bread", 1, "packet", "bread"),
+            ("an apple", 1, "piece", "apple"),
+            ("a litre of milk", 1, "litre", "milk"),
+            ("one litre of milk", 1, "litre", "milk"),
+            ("1 litre of milk", 1, "litre", "milk"),
+        ]
+
+        for text, quantity, unit, product in cases:
+            with self.subTest(text=text):
+                result = parse_order(text)
+                self.assertEqual(
+                    result["items"],
+                    [{"product": product, "quantity": quantity, "unit": unit}],
+                )
+                self.assertTrue(result["is_complete"])
+
+    def test_devanagari_and_mixed_script_orders(self) -> None:
+        cases = [
+            (
+                "2 लीटर दूध",
+                [{"product": "milk", "quantity": 2, "unit": "litre"}],
+                True,
+            ),
+            (
+                "एक लीटर दूध",
+                [{"product": "milk", "quantity": 1, "unit": "litre"}],
+                True,
+            ),
+            (
+                "दो लीटर दूध",
+                [{"product": "milk", "quantity": 2, "unit": "litre"}],
+                True,
+            ),
+            (
+                "एक packet bread",
+                [{"product": "bread", "quantity": 1, "unit": "packet"}],
+                True,
+            ),
+            (
+                "एक पैकेट ब्रेड",
+                [{"product": "bread", "quantity": 1, "unit": "packet"}],
+                True,
+            ),
+            (
+                "एक सेब",
+                [{"product": "apple", "quantity": 1, "unit": None}],
+                False,
+            ),
+            (
+                "एक piece सेब",
+                [{"product": "apple", "quantity": 1, "unit": "piece"}],
+                True,
+            ),
+            (
+                "तीन किलो चावल",
+                [{"product": "rice", "quantity": 3, "unit": "kg"}],
+                True,
+            ),
+            (
+                "तीन piece अंडा",
+                [{"product": "eggs", "quantity": 3, "unit": "piece"}],
+                True,
+            ),
+            (
+                "चार piece अंडे",
+                [{"product": "eggs", "quantity": 4, "unit": "piece"}],
+                True,
+            ),
+            (
+                "दो पैकेट ब्रेड और एक लीटर दूध",
+                [
+                    {"product": "bread", "quantity": 2, "unit": "packet"},
+                    {"product": "milk", "quantity": 1, "unit": "litre"},
+                ],
+                True,
+            ),
+            (
+                "2 लीटर दूध and 1 packet bread",
+                [
+                    {"product": "milk", "quantity": 2, "unit": "litre"},
+                    {"product": "bread", "quantity": 1, "unit": "packet"},
+                ],
+                True,
+            ),
+        ]
+
+        for text, expected_items, expected_complete in cases:
+            with self.subTest(text=text):
+                result = parse_order(text)
+                self.assertEqual(result["items"], expected_items)
+                self.assertEqual(result["is_complete"], expected_complete)
+
+    def test_devanagari_unsupported_units_remain_invalid(self) -> None:
+        cases = [
+            ("2 किलो दूध", "milk", "kg", "किलो"),
+            ("2 लीटर चावल", "rice", "litre", "लीटर"),
+        ]
+
+        for text, product, unit, original_unit in cases:
+            with self.subTest(text=text):
+                result = parse_order(text)
+                self.assertEqual(
+                    result["items"],
+                    [{"product": product, "quantity": 2, "unit": unit}],
+                )
+                self.assertTrue(
+                    any(
+                        f"Unsupported requested unit '{original_unit}'" in issue
+                        for issue in result["issues"]
+                    )
+                )
+                self.assertFalse(result["is_complete"])
+
+    def test_unknown_devanagari_product_and_unit_are_reported(self) -> None:
+        unknown_product = parse_order("2 लीटर आम")
+
+        self.assertEqual(unknown_product["items"], [])
+        self.assertTrue(
+            any("आम" in issue for issue in unknown_product["issues"])
+        )
+        self.assertFalse(unknown_product["is_complete"])
+
+        unknown_unit = parse_order("2 गैलन दूध")
+
+        self.assertEqual(
+            unknown_unit["items"],
+            [{"product": "milk", "quantity": 2, "unit": None}],
+        )
+        self.assertTrue(
+            any("गैलन" in issue for issue in unknown_unit["issues"])
+        )
+        self.assertFalse(unknown_unit["is_complete"])
+
+    def test_article_does_not_make_unknown_or_unsupported_order_valid(self) -> None:
+        unknown = parse_order("a mango")
+
+        self.assertEqual(unknown["items"], [])
+        self.assertTrue(any("Unknown product" in issue for issue in unknown["issues"]))
+        self.assertFalse(unknown["is_complete"])
+
+        unsupported = parse_order("a packet of apple")
+
+        self.assertEqual(
+            unsupported["items"],
+            [{"product": "apple", "quantity": None, "unit": "packet"}],
+        )
+        self.assertTrue(
+            any("Unsupported requested unit 'packet'" in issue for issue in unsupported["issues"])
+        )
+        self.assertTrue(
+            any("Missing quantity for apple" in issue for issue in unsupported["issues"])
+        )
+        self.assertFalse(unsupported["is_complete"])
+
+        incomplete = parse_order("a milk")
+
+        self.assertEqual(
+            incomplete["items"],
+            [{"product": "milk", "quantity": None, "unit": None}],
+        )
+        self.assertTrue(
+            any("Missing quantity for milk" in issue for issue in incomplete["issues"])
+        )
+        self.assertFalse(incomplete["is_complete"])
+
     def test_unknown_product(self) -> None:
         result = parse_order("two mangoes")
 

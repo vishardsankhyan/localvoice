@@ -31,7 +31,8 @@ body {
 }
 
 button,
-select {
+select,
+input {
   font: inherit;
 }
 
@@ -180,6 +181,7 @@ select {
 
 button:focus-visible,
 select:focus-visible,
+input:focus-visible,
 a:focus-visible {
   outline: 3px solid #78b695;
   outline-offset: 3px;
@@ -257,6 +259,71 @@ select:disabled {
 .orders-list {
   display: grid;
   gap: 0.85rem;
+}
+
+.inventory-list {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.inventory-card {
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.8rem;
+  background: #fcfcfa;
+}
+
+.inventory-card h3 {
+  margin: 0 0 0.8rem;
+  color: var(--color-green-dark);
+  font-size: 0.95rem;
+}
+
+.inventory-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.7rem;
+  margin: 0 0 1rem;
+}
+
+.inventory-metric {
+  padding: 0.7rem;
+  border-radius: 0.6rem;
+  background: var(--color-soft);
+}
+
+.inventory-metric dt {
+  color: var(--color-muted);
+  font-size: 0.75rem;
+}
+
+.inventory-metric dd {
+  margin: 0.2rem 0 0;
+  color: var(--color-ink);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.inventory-update {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.75rem;
+}
+
+.inventory-update input {
+  width: 100%;
+  min-height: 2.65rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.65rem;
+  background: white;
+  color: var(--color-ink);
+}
+
+.inventory-update label {
+  margin: 0;
 }
 
 .order-card,
@@ -357,6 +424,14 @@ select:disabled {
 
   .order-card-heading {
     flex-direction: column;
+  }
+
+  .inventory-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .inventory-update {
+    grid-template-columns: 1fr;
   }
 }
 

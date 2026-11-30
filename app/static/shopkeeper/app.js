@@ -5,13 +5,62 @@ const elements = {
   refreshButton: document.getElementById("refresh-orders"),
   feedback: document.getElementById("page-feedback"),
   orders: document.getElementById("store-orders"),
+  refreshInventoryButton: document.getElementById("refresh-inventory"),
+  inventoryFeedback: document.getElementById("inventory-feedback"),
+  inventory: document.getElementById("store-inventory"),
+  audioButton: document.getElementById("enable-audio-announcements"),
 };
 
 const state = {
   stores: [],
   orders: [],
+  inventory: [],
   isBusy: false,
+  audioEnabled: false,
+  orderSnapshotStoreId: null,
+  seenStoreOrderIds: new Set(),
+  announcedReadyOrderIds: new Set(),
 };
+
+function speechSynthesisAvailable() {
+  try {
+    return (
+      typeof window.speechSynthesis !== "undefined" &&
+      typeof window.SpeechSynthesisUtterance === "function"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function announce(text) {
+  if (!state.audioEnabled) {
+    return;
+  }
+
+  try {
+    if (!speechSynthesisAvailable()) {
+      return;
+    }
+    window.speechSynthesis.speak(new window.SpeechSynthesisUtterance(text));
+  } catch {
+    // Audio is optional and must not interrupt order operations.
+  }
+}
+
+function enableAudioAnnouncements() {
+  if (!speechSynthesisAvailable()) {
+    setFeedback(
+      "Audio announcements are not supported in this browser.",
+      "error",
+    );
+    return;
+  }
+
+  state.audioEnabled = true;
+  setFeedback("Audio announcements enabled.", "success");
+  announce("Audio announcements enabled.");
+}
 
 function makeElement(tagName, className, text) {
   const element = document.createElement(tagName);
@@ -36,13 +85,30 @@ function showEmptyState(message) {
   elements.orders.replaceChildren(emptyState);
 }
 
+function showInventoryEmptyState(message) {
+  const emptyState = makeElement("div", "empty-state");
+  emptyState.append(makeElement("p", "", message));
+  elements.inventory.replaceChildren(emptyState);
+}
+
+function setInventoryFeedback(message, kind = "info") {
+  elements.inventoryFeedback.textContent = message;
+  elements.inventoryFeedback.dataset.kind = kind;
+  elements.inventoryFeedback.hidden = message.length === 0;
+}
+
 function setBusy(isBusy) {
   state.isBusy = isBusy;
   elements.storeSelect.disabled = isBusy || state.stores.length === 0;
   elements.refreshButton.disabled =
     isBusy || elements.storeSelect.value.length === 0;
+  elements.refreshInventoryButton.disabled =
+    isBusy || elements.storeSelect.value.length === 0;
   for (const button of elements.orders.querySelectorAll("button")) {
     button.disabled = isBusy;
+  }
+  for (const control of elements.inventory.querySelectorAll("input, button")) {
+    control.disabled = isBusy;
   }
 }
 
@@ -72,7 +138,57 @@ function apiErrorMessage(status, payload) {
   if (payload && typeof payload.detail === "string") {
     return payload.detail;
   }
+  if (payload && Array.isArray(payload.detail)) {
+    const messages = payload.detail
+      .map((issue) =>
+        issue && typeof issue.msg === "string" ? issue.msg : "",
+      )
+      .filter(Boolean);
+    if (messages.length > 0) {
+      return messages.join("; ");
+    }
+  }
   return `The request could not be completed (HTTP ${status}).`;
+}
+
+function trackNewStoreOrders(orders, storeId) {
+  if (state.orderSnapshotStoreId !== storeId) {
+    state.orderSnapshotStoreId = storeId;
+    state.seenStoreOrderIds = new Set(
+      orders
+        .filter(
+          (order) =>
+            order &&
+            typeof order.store_order_id === "string" &&
+            order.store_order_id.length > 0 &&
+            typeof order.status === "string",
+        )
+        .map((order) => order.store_order_id),
+    );
+    return;
+  }
+
+  const storeName = state.stores.find(
+    (store) => store.store_id === storeId,
+  )?.name;
+  for (const order of orders) {
+    if (
+      !order ||
+      typeof order.store_order_id !== "string" ||
+      order.store_order_id.length === 0 ||
+      typeof order.status !== "string" ||
+      state.seenStoreOrderIds.has(order.store_order_id)
+    ) {
+      continue;
+    }
+
+    state.seenStoreOrderIds.add(order.store_order_id);
+    announce(
+      storeName
+        ? `New order received for ${storeName}.`
+        : "A new order has been received.",
+    );
+  }
 }
 
 async function requestJson(path, options = {}) {
@@ -193,6 +309,7 @@ async function loadStoreOrders() {
     if (!Array.isArray(orders)) {
       throw new Error("The store order response could not be read.");
     }
+    trackNewStoreOrders(orders, storeId);
     state.orders = orders;
     renderOrders();
     setFeedback(
@@ -237,9 +354,30 @@ async function updateOrder(storeOrderId, action) {
     if (!Array.isArray(orders)) {
       throw new Error("The refreshed order list could not be read.");
     }
+    trackNewStoreOrders(orders, storeId);
     state.orders = orders;
     renderOrders();
     setFeedback("Order updated and the list refreshed.", "success");
+    if (
+      action === "ready-for-pickup" &&
+      orders.some(
+        (order) =>
+          order &&
+          order.store_order_id === storeOrderId &&
+          order.status === "ready_for_pickup",
+      ) &&
+      !state.announcedReadyOrderIds.has(storeOrderId)
+    ) {
+      state.announcedReadyOrderIds.add(storeOrderId);
+      const storeName = state.stores.find(
+        (store) => store.store_id === storeId,
+      )?.name;
+      announce(
+        storeName
+          ? `The order for ${storeName} is ready for pickup.`
+          : "The order is ready for pickup.",
+      );
+    }
   } catch (error) {
     setFeedback(
       error instanceof Error ? error.message : "The order could not be updated.",
@@ -298,4 +436,5 @@ async function loadStores() {
 
 elements.storeSelect.addEventListener("change", loadStoreOrders);
 elements.refreshButton.addEventListener("click", loadStoreOrders);
+elements.audioButton.addEventListener("click", enableAudioAnnouncements);
 loadStores();

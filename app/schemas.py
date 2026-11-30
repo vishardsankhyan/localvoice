@@ -257,6 +257,33 @@ class ShopkeeperStoreResponse(BaseModel):
     neighbourhood: str
 
 
+class ShopkeeperInventoryQuantityUpdateRequest(BaseModel):
+    """A physical stock quantity update for one existing inventory record."""
+
+    physical_quantity: float = Field(ge=0, allow_inf_nan=False)
+
+    @field_validator("physical_quantity", mode="before")
+    @classmethod
+    def reject_boolean_quantity(cls, value: Any) -> Any:
+        """Reject bool explicitly because Python treats bool as a number."""
+        if isinstance(value, bool):
+            raise ValueError("Physical quantity must be a number, not a Boolean.")
+        return value
+
+
+class ShopkeeperInventoryResponse(BaseModel):
+    """Inventory quantities and reservation summary for the shopkeeper demo."""
+
+    inventory_id: UUID
+    store_id: UUID
+    product: str
+    unit: str
+    physical_quantity: float
+    reserved_quantity: float
+    available_quantity: float
+    availability_status: Literal["available", "unavailable"]
+
+
 class ShopkeeperStoreOrderResponse(BaseModel):
     """Store-order details needed for shopkeeper operations."""
 

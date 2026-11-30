@@ -36,6 +36,13 @@
           <button id="refresh-orders" class="button button-secondary" type="button" disabled>
             Refresh orders
           </button>
+          <button
+            id="enable-audio-announcements"
+            class="button button-secondary"
+            type="button"
+          >
+            Enable audio announcements
+          </button>
         </div>
         <label for="store-select">Selected store</label>
         <select id="store-select" name="store-select" disabled>
@@ -52,6 +59,30 @@
           </div>
         </div>
       </section>
+
+      <section class="panel" aria-labelledby="inventory-heading" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Stock for the selected store</p>
+            <h2 id="inventory-heading">Inventory</h2>
+          </div>
+          <button
+            id="refresh-inventory"
+            class="button button-secondary"
+            type="button"
+            disabled
+          >
+            Refresh inventory
+          </button>
+        </div>
+        <p id="inventory-feedback" class="feedback" role="status" aria-live="polite" hidden></p>
+        <div id="store-inventory" class="inventory-list" aria-live="polite">
+          <div class="empty-state">
+            <p>Choose a store to view its inventory.</p>
+          </div>
+        </div>
+      </section>
+
       <p class="page-note">
         Actions update the demo order status and reservation ledger in memory.
       </p>

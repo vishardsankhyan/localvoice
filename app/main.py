@@ -8,7 +8,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from app.allocation import allocate_order
-from app.availability import validate_reservation_ledger
+from app.availability import (
+    calculate_inventory_quantities,
+    validate_reservation_ledger,
+)
 from app.order_parser import parse_order
 from app.order_service import (
     accept_store_order,
@@ -28,6 +31,8 @@ from app.schemas import (
     OrderSubmissionConflictResponse,
     OrderSubmissionRequest,
     OrderSubmissionResponse,
+    ShopkeeperInventoryQuantityUpdateRequest,
+    ShopkeeperInventoryResponse,
     ShopkeeperStoreOrderResponse,
     ShopkeeperStoreResponse,
     StoreOrder,
@@ -35,6 +40,7 @@ from app.schemas import (
     StoreOrderTrackingResponse,
     order_from_parse_result,
 )
+from app.store_models import Inventory
 
 
 def create_app() -> FastAPI:
@@ -254,6 +260,32 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail="Store not found.")
         return store
 
+    def shopkeeper_inventory_response(
+        request: Request,
+        inventory: Inventory,
+    ) -> ShopkeeperInventoryResponse:
+        try:
+            quantities = calculate_inventory_quantities(
+                inventory,
+                request.app.state.reservations,
+            )
+        except (TypeError, ValueError) as error:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Inventory reservation state is invalid: {error}",
+            ) from None
+
+        return ShopkeeperInventoryResponse(
+            inventory_id=inventory.inventory_id,
+            store_id=inventory.store_id,
+            product=inventory.product,
+            unit=inventory.unit,
+            physical_quantity=quantities.on_hand_quantity,
+            reserved_quantity=quantities.reserved_quantity,
+            available_quantity=quantities.available_quantity,
+            availability_status=inventory.availability_status,
+        )
+
     def find_shopkeeper_store_order(
         request: Request,
         store_id: UUID,
@@ -416,6 +448,91 @@ def create_app() -> FastAPI:
             for store in request.app.state.stores
             if store.is_active
         ]
+
+    @application.get(
+        "/shopkeeper/stores/{store_id}/inventory",
+        response_model=list[ShopkeeperInventoryResponse],
+    )
+    def list_shopkeeper_store_inventory(
+        store_id: UUID,
+        request: Request,
+    ) -> list[ShopkeeperInventoryResponse]:
+        """List physical and reserved stock for the requested demo store."""
+        require_shopkeeper_store(request, store_id)
+        return [
+            shopkeeper_inventory_response(request, inventory)
+            for inventory in request.app.state.inventory_records
+            if inventory.store_id == store_id
+        ]
+
+    @application.patch(
+        "/shopkeeper/stores/{store_id}/inventory/{inventory_id}",
+        response_model=ShopkeeperInventoryResponse,
+    )
+    def update_shopkeeper_inventory(
+        store_id: UUID,
+        inventory_id: UUID,
+        update: ShopkeeperInventoryQuantityUpdateRequest,
+        request: Request,
+    ) -> ShopkeeperInventoryResponse:
+        """Update physical stock without changing status or reservations."""
+        require_shopkeeper_store(request, store_id)
+        inventory_records = request.app.state.inventory_records
+        inventory_index = next(
+            (
+                index
+                for index, inventory in enumerate(inventory_records)
+                if inventory.store_id == store_id
+                and inventory.inventory_id == inventory_id
+            ),
+            None,
+        )
+        if inventory_index is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Inventory record not found for this store.",
+            )
+
+        current_inventory = inventory_records[inventory_index]
+        current_quantities = shopkeeper_inventory_response(
+            request,
+            current_inventory,
+        )
+        if update.physical_quantity < current_quantities.reserved_quantity:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Physical quantity cannot be lower than active reserved "
+                    f"quantity ({current_quantities.reserved_quantity:g})."
+                ),
+            )
+        if (
+            update.physical_quantity == 0
+            and current_inventory.availability_status == "available"
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "An available inventory record must keep a positive "
+                    "physical quantity."
+                ),
+            )
+
+        updated_data = current_inventory.model_dump()
+        updated_data["quantity"] = update.physical_quantity
+        try:
+            updated_inventory = Inventory.model_validate(updated_data)
+        except ValidationError as error:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Inventory update is invalid: {error}",
+            ) from None
+
+        response = shopkeeper_inventory_response(request, updated_inventory)
+        updated_records = list(inventory_records)
+        updated_records[inventory_index] = updated_inventory
+        request.app.state.inventory_records = updated_records
+        return response
 
     @application.get(
         "/shopkeeper/stores/{store_id}/orders",
